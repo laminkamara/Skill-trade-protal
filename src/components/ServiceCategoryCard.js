@@ -11,8 +11,8 @@ const ServiceCategoryCard = ({ category, onPress }) => {
     // Icon mapping for common icons
     const iconMap = {
       'hammer': () => <MaterialCommunityIcons name="hammer" size={32} color={colors.primary} />,
-      'cut': () => <MaterialCommunityIcons name="scissors-cutting" size={32} color={colors.cancelled} />,
-      'water': () => <MaterialCommunityIcons name="water-pump" size={32} color={colors.assigned} />,
+      'cut': () => <MaterialCommunityIcons name="content-cut" size={32} color={colors.cancelled} />,
+      'water': () => <MaterialCommunityIcons name="water" size={32} color={colors.assigned} />,
       'flash': () => <Ionicons name="flash" size={32} color={colors.pending} />,
       'school': () => <Ionicons name="school" size={32} color={colors.secondary} />,
       'desktop': () => <Ionicons name="desktop" size={32} color={colors.primary} />,
@@ -42,9 +42,9 @@ const ServiceCategoryCard = ({ category, onPress }) => {
       case 'carpentry':
         return <MaterialCommunityIcons name="hammer" size={32} color={colors.primary} />;
       case 'tailoring':
-        return <MaterialCommunityIcons name="scissors-cutting" size={32} color={colors.cancelled} />;
+        return <MaterialCommunityIcons name="content-cut" size={32} color={colors.cancelled} />;
       case 'plumbing':
-        return <MaterialCommunityIcons name="water-pump" size={32} color={colors.assigned} />;
+        return <MaterialCommunityIcons name="water" size={32} color={colors.assigned} />;
       case 'electrical':
         return <Ionicons name="flash" size={32} color={colors.pending} />;
       case 'tutoring':
@@ -54,7 +54,7 @@ const ServiceCategoryCard = ({ category, onPress }) => {
       case 'others':
         return <Ionicons name="ellipsis-horizontal" size={32} color={colors.textSecondary} />;
       default:
-        return <Ionicons name="construct" size={32} color={colors.primary} />;
+        return <Ionicons name="construct-outline" size={32} color={colors.primary} />;
     }
   };
 

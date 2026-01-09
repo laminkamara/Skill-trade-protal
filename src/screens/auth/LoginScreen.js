@@ -29,61 +29,42 @@ const LoginScreen = ({ navigation }) => {
     try {
       const result = await login(email, password);
 
-      if (result.success) {
-        // Small delay to ensure state is updated before navigation
-        setTimeout(() => {
-          // Check if profile needs setup
-          if (result.needsProfileSetup) {
-            Alert.alert(
-              'Welcome!',
-              'Please complete your profile setup to get started.',
-              [
-                {
-                  text: 'OK',
-                  onPress: () => {
-                    // Navigate to the appropriate screen - navigator will handle setup redirect
-                    if (result.role === 'customer') {
-                      navigation.reset({
-                        index: 0,
-                        routes: [{ name: 'CustomerMain' }],
-                      });
-                    } else if (result.role === 'worker') {
-                      navigation.reset({
-                        index: 0,
-                        routes: [{ name: 'WorkerMain' }],
-                      });
-                    }
-                  },
-                },
-              ]
-            );
-          } else {
-            // Navigate to the appropriate screen based on role
-            if (result.role === 'customer') {
-              navigation.reset({
-                index: 0,
-                routes: [{ name: 'CustomerMain' }],
-              });
-            } else if (result.role === 'worker') {
-              navigation.reset({
-                index: 0,
-                routes: [{ name: 'WorkerMain' }],
-              });
-            } else if (result.role === 'admin') {
-              navigation.reset({
-                index: 0,
-                routes: [{ name: 'AdminMain' }],
-              });
-            }
-          }
-        }, 100);
+      if (result && result.success) {
+        // Immediately navigate to the appropriate dashboard based on role
+        // No delay, no profile setup checks - just redirect to dashboard
+        const role = result.role;
+        
+        if (role === 'customer') {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'CustomerMain' }],
+          });
+        } else if (role === 'worker') {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'WorkerMain' }],
+          });
+        } else if (role === 'admin') {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'AdminMain' }],
+          });
+        } else {
+          // Fallback to customer if role is unknown
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'CustomerMain' }],
+          });
+        }
+        // Don't set loading to false here - let navigation handle it
       } else {
         // Invalid credentials
-        setError(result.error || 'Invalid email or password');
+        setError(result?.error || 'Invalid email or password');
         setLoading(false);
       }
     } catch (error) {
-      setError('Login failed. Please try again.');
+      console.error('Login screen error:', error);
+      setError(error?.message || 'Login failed. Please try again.');
       setLoading(false);
     }
   };

@@ -67,7 +67,7 @@ const WorkerNavigator = () => {
           
           if (route.name === 'Dashboard') {
             return <MaterialCommunityIcons 
-              name={focused ? 'view-dashboard' : 'view-dashboard-outline'} 
+              name={focused ? 'view-dashboard' : 'view-dashboard-variant-outline'} 
               size={size} 
               color={color} 
             />;

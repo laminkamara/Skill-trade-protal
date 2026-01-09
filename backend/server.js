@@ -1,9 +1,19 @@
 const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 require('dotenv').config();
 
 const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"]
+  }
+});
+
 const PORT = process.env.PORT || 5000;
 
 // Middleware
@@ -79,12 +89,58 @@ app.use((req, res) => {
   });
 });
 
+// Socket.io connection handling
+const connectedUsers = new Map(); // userId -> socketId
+
+io.on('connection', (socket) => {
+  console.log(`✅ User connected: ${socket.id}`);
+
+  // User joins with their userId
+  socket.on('join', (userId) => {
+    if (userId) {
+      connectedUsers.set(userId, socket.id);
+      socket.userId = userId;
+      console.log(`👤 User ${userId} joined (socket: ${socket.id})`);
+    }
+  });
+
+  // User disconnects
+  socket.on('disconnect', () => {
+    if (socket.userId) {
+      connectedUsers.delete(socket.userId);
+      console.log(`👋 User ${socket.userId} disconnected`);
+    }
+  });
+
+  // Handle typing indicators (optional)
+  socket.on('typing', ({ conversationId, userId, isTyping }) => {
+    socket.to(`conversation:${conversationId}`).emit('typing', { userId, isTyping });
+  });
+
+  // Join conversation room
+  socket.on('join-conversation', (conversationId) => {
+    socket.join(`conversation:${conversationId}`);
+    console.log(`💬 Socket ${socket.id} joined conversation ${conversationId}`);
+  });
+
+  // Leave conversation room
+  socket.on('leave-conversation', (conversationId) => {
+    socket.leave(`conversation:${conversationId}`);
+    console.log(`👋 Socket ${socket.id} left conversation ${conversationId}`);
+  });
+});
+
+// Make io available to routes
+app.set('io', io);
+app.set('connectedUsers', connectedUsers);
+
 // Start server - listen on all network interfaces (0.0.0.0) to accept connections from devices/emulators
-app.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📡 API available at http://localhost:${PORT}/api`);
   console.log(`📡 API also available on your network IP (check with: ipconfig)`);
+  console.log(`🔌 Socket.io server ready for real-time connections`);
 });
 
-module.exports = app;
+module.exports = { app, server, io };
 

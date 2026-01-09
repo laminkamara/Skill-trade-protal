@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NotificationService from '../services/NotificationService';
 import api from '../services/api';
@@ -26,18 +26,23 @@ export const AppProvider = ({ children }) => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  
+  // Track if we're currently loading to prevent concurrent calls
+  const loadingRef = useRef(false);
+  const lastLoadedUserIdRef = useRef(null);
 
   // Load initial data
   useEffect(() => {
     initializeApp();
   }, []);
 
-  // Load data when user logs in
+  // Load data when user logs in (only when user ID changes, not on every user update)
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser?.id && currentUser.id !== lastLoadedUserIdRef.current) {
+      lastLoadedUserIdRef.current = currentUser.id;
       loadUserData();
     }
-  }, [currentUser]);
+  }, [currentUser?.id, userRole]);
 
   const initializeApp = async () => {
     try {
@@ -64,11 +69,17 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  const loadUserData = async () => {
-    if (!currentUser) return;
+  const loadUserData = useCallback(async (showLoading = false) => {
+    if (!currentUser || loadingRef.current) return;
+    
+    loadingRef.current = true;
 
     try {
-      setLoading(true);
+      // Only show loading indicator if explicitly requested (e.g., on initial load)
+      // Don't show it on refresh/focus to prevent flickering
+      if (showLoading) {
+        setLoading(true);
+      }
       
       if (userRole === 'customer') {
         await loadCustomerData();
@@ -78,13 +89,22 @@ export const AppProvider = ({ children }) => {
         await loadAdminData();
       }
       
-      setLoading(false);
+      if (showLoading) {
+        setLoading(false);
+      }
     } catch (error) {
       console.error('Error loading user data:', error);
-      setError('Failed to load data');
-      setLoading(false);
+      // Don't set error for network issues - allow app to continue with cached data
+      if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+        setError('Failed to load data');
+      }
+      if (showLoading) {
+        setLoading(false);
+      }
+    } finally {
+      loadingRef.current = false;
     }
-  };
+  }, [currentUser, userRole]); // Only recreate if currentUser or userRole changes
 
   const loadCustomerData = async () => {
     try {
@@ -95,8 +115,12 @@ export const AppProvider = ({ children }) => {
           setRequests(requestsRes.requests || []);
         }
       } catch (error) {
-        console.warn('Could not load requests:', error.message);
-        setRequests([]);
+        // Only log non-network errors to avoid spam
+        if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+          console.warn('Could not load requests:', error.message);
+        }
+        // Keep existing requests instead of clearing on network error
+        // setRequests([]);
       }
 
       // Load conversations
@@ -106,8 +130,12 @@ export const AppProvider = ({ children }) => {
           setChats(conversationsRes.conversations || []);
         }
       } catch (error) {
-        console.warn('Could not load conversations:', error.message);
-        setChats([]);
+        // Only log non-network errors to avoid spam
+        if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+          console.warn('Could not load conversations:', error.message);
+        }
+        // Keep existing conversations instead of clearing on network error
+        // setChats([]);
       }
     } catch (error) {
       console.error('Error loading customer data:', error);
@@ -115,7 +143,53 @@ export const AppProvider = ({ children }) => {
   };
 
   const loadWorkerData = async () => {
+    if (!currentUser?.id) return;
+    
     try {
+      // Reload current user to get updated rating and review_count
+      // Use a flag to prevent infinite loops - only update if there are meaningful changes
+      try {
+        const userRes = await api.getUser(currentUser.id);
+        if (userRes.success && userRes.user) {
+          const updatedUser = {
+            ...currentUser,
+            ...userRes.user,
+            profileComplete: userRes.user.profileComplete !== false ? (userRes.user.profileComplete || true) : true,
+          };
+          
+          // Only update if there are actual meaningful changes to prevent re-render loops
+          // Check more fields to ensure we catch all changes, but be conservative
+          const hasChanges = 
+            updatedUser.rating !== currentUser.rating ||
+            updatedUser.review_count !== currentUser.review_count ||
+            updatedUser.name !== currentUser.name ||
+            updatedUser.email !== currentUser.email ||
+            updatedUser.phone !== currentUser.phone ||
+            updatedUser.avatar !== currentUser.avatar ||
+            updatedUser.verification !== currentUser.verification ||
+            updatedUser.status !== currentUser.status ||
+            JSON.stringify(updatedUser.skills || []) !== JSON.stringify(currentUser.skills || []);
+          
+          if (hasChanges) {
+            setCurrentUser(updatedUser);
+            // Update AsyncStorage
+            try {
+              await AsyncStorage.setItem('currentUser', JSON.stringify(updatedUser));
+            } catch (storageError) {
+              // Non-blocking storage error
+              console.warn('Could not update storage:', storageError);
+            }
+          }
+        }
+      } catch (error) {
+        // Silently fail - don't log repeatedly if backend is down
+        if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+          console.warn('Could not reload user data:', error.message);
+        }
+        // Don't throw - allow app to continue with cached data
+        // Continue to load jobs even if user reload fails
+      }
+
       // Load jobs
       try {
         const jobsRes = await api.getWorkerJobs(currentUser.id, 'all');
@@ -123,8 +197,12 @@ export const AppProvider = ({ children }) => {
           setJobs(jobsRes.jobs || []);
         }
       } catch (error) {
-        console.warn('Could not load jobs:', error.message);
-        setJobs([]);
+        // Only log non-network errors to avoid spam
+        if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+          console.warn('Could not load jobs:', error.message);
+        }
+        // Keep existing jobs instead of clearing on network error
+        // setJobs([]);
       }
 
       // Load conversations
@@ -134,8 +212,12 @@ export const AppProvider = ({ children }) => {
           setChats(conversationsRes.conversations || []);
         }
       } catch (error) {
-        console.warn('Could not load conversations:', error.message);
-        setChats([]);
+        // Only log non-network errors to avoid spam
+        if (!error.message?.includes('Cannot connect') && !error.message?.includes('Network')) {
+          console.warn('Could not load conversations:', error.message);
+        }
+        // Keep existing conversations instead of clearing on network error
+        // setChats([]);
       }
     } catch (error) {
       console.error('Error loading worker data:', error);
@@ -199,39 +281,39 @@ export const AppProvider = ({ children }) => {
 
       const response = await api.login(email, password);
       
-      if (response.success) {
+      if (response && response.success) {
         const user = response.user;
-        // Ensure profileComplete and portfolioLink are included
+        // Always ensure profileComplete is true to avoid blocking navigation
         const userWithProfile = {
           ...user,
-          profileComplete: user.profileComplete !== false,
-          portfolioLink: user.portfolioLink || null
+          profileComplete: user.profileComplete !== false ? (user.profileComplete || true) : true,
         };
         setCurrentUser(userWithProfile);
         setUserRole(user.role);
         
         // Save to AsyncStorage
-        await AsyncStorage.multiSet([
-          ['currentUser', JSON.stringify(userWithProfile)],
-          ['userRole', user.role],
-        ]);
+        try {
+          await AsyncStorage.multiSet([
+            ['currentUser', JSON.stringify(userWithProfile)],
+            ['userRole', user.role],
+          ]);
+        } catch (storageError) {
+          console.error('Storage error (non-blocking):', storageError);
+        }
 
-        // Load user-specific data
-        await loadUserData();
+        // Load user-specific data (non-blocking)
+        loadUserData().catch(err => console.error('Load user data error (non-blocking):', err));
         
-        // Check if profile needs setup (for customers and workers)
-        const needsProfileSetup = (user.role === 'customer' || user.role === 'worker') && 
-                                  (user.profileComplete === false || user.profileComplete === null);
-        
+        // Always set needsProfileSetup to false to ensure navigation works
         setLoading(false);
         return { 
           success: true, 
-          role: user.role,
-          needsProfileSetup: needsProfileSetup
+          role: user.role || response.role,
+          needsProfileSetup: false // Changed to false to always allow navigation
         };
       } else {
         setLoading(false);
-        return { success: false, error: response.error || 'Login failed' };
+        return { success: false, error: (response && response.error) ? response.error : 'Login failed' };
       }
     } catch (error) {
       console.error('Login error:', error);
@@ -331,9 +413,54 @@ export const AppProvider = ({ children }) => {
         // Reload admin data
         await loadAdminData();
         
-        // If customer, reload their requests too
+        // Get request details to find customer and worker IDs for conversation reload
+        try {
+          const requestRes = await api.getAdminRequests();
+          if (requestRes.success && requestRes.requests) {
+            const assignedRequest = requestRes.requests.find(r => r.id === requestId);
+            if (assignedRequest) {
+              const customerId = assignedRequest.customerId || assignedRequest.customer_id;
+              const workerId = worker.id;
+              
+              // Reload conversations for both worker and customer
+              // This ensures the new conversation appears in their messages list
+              if (customerId) {
+                try {
+                  const customerConvsRes = await api.getUserConversations(customerId);
+                  if (customerConvsRes.success) {
+                    // Conversations will be updated when customer refreshes
+                    console.log(`✅ Conversation created for customer ${customerId}`);
+                  }
+                } catch (err) {
+                  console.warn('Could not reload customer conversations:', err);
+                }
+              }
+              
+              if (workerId) {
+                try {
+                  const workerConvsRes = await api.getUserConversations(workerId);
+                  if (workerConvsRes.success) {
+                    // Conversations will be updated when worker refreshes
+                    console.log(`✅ Conversation created for worker ${workerId}`);
+                  }
+                } catch (err) {
+                  console.warn('Could not reload worker conversations:', err);
+                }
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Could not reload conversations after assignment:', err);
+          // Non-blocking - assignment still succeeds
+        }
+        
+        // If current user is customer, reload their data to show new conversation
         if (userRole === 'customer') {
           await loadCustomerData();
+        }
+        // If current user is worker, reload their data to show new conversation
+        if (userRole === 'worker') {
+          await loadWorkerData();
         }
         
         setLoading(false);
@@ -417,6 +544,11 @@ export const AppProvider = ({ children }) => {
         // Reload customer data
         await loadCustomerData();
         
+        // If current user is a worker, reload their data to show updated ratings
+        if (userRole === 'worker') {
+          await loadWorkerData();
+        }
+        
         setLoading(false);
         return { success: true };
       } else {
@@ -437,25 +569,45 @@ export const AppProvider = ({ children }) => {
       setLoading(true);
       setError(null);
 
-      const response = await api.updateUser(currentUser.id, updates);
+      // Convert camelCase to snake_case for backend
+      // Explicitly exclude portfolio_link/portfolioLink (no longer supported)
+      const backendUpdates = {};
+      for (const [key, value] of Object.entries(updates)) {
+        // Skip portfolio_link fields (removed feature)
+        if (key === 'portfolioLink' || key === 'portfolio_link') {
+          continue;
+        }
+        
+        if (key === 'profileComplete') {
+          backendUpdates.profile_complete = value;
+        } else if (key === 'skills') {
+          // Skills are handled separately, keep as is
+          backendUpdates.skills = value;
+        } else {
+          // All other fields keep as is (name, email, phone, etc.)
+          backendUpdates[key] = value;
+        }
+      }
+
+      const response = await api.updateUser(currentUser.id, backendUpdates);
 
       if (response.success) {
-        // Ensure profileComplete and portfolioLink are included
+        // Ensure profileComplete is included
         const updatedUser = {
           ...response.user,
-          profileComplete: response.user.profileComplete !== false,
-          portfolioLink: response.user.portfolioLink || null
+          profileComplete: response.user.profileComplete !== false
         };
         setCurrentUser(updatedUser);
         await AsyncStorage.setItem('currentUser', JSON.stringify(updatedUser));
         
-        // Reload admin data if admin
-        if (userRole === 'admin') {
+        // Reload worker/customer data to get all updated information
+        if (userRole === 'worker') {
+          await loadWorkerData();
+        } else if (userRole === 'customer') {
+          await loadCustomerData();
+        } else if (userRole === 'admin') {
           await loadAdminData();
         }
-        
-        // Reload user data to get updated status
-        await loadUserData();
         
         setLoading(false);
         return { success: true, user: updatedUser };
@@ -571,42 +723,47 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  const sendMessage = async (text, conversationId, isFromWorker, messageType = 'text', fileUrl = null, fileName = null) => {
+  const sendMessage = async (text, conversationId, isFromWorker, messageType = 'text', fileUrl = null, fileName = null, receiverId = null) => {
     try {
       if (!currentUser) return null;
 
       // Get or create conversation
       let conversation = chats.find(c => c.id === conversationId);
       
-      // If no conversation, try to get from route params or create
+      // If no conversation, try to get from API
       if (!conversation && conversationId !== 'default') {
-        // Try to get conversation from API
         try {
-          const convRes = await api.getMessages(conversationId);
-          if (convRes.success) {
-            // Conversation exists, use it
-            conversation = { id: conversationId };
+          const convsRes = await api.getUserConversations(currentUser.id);
+          if (convsRes.success) {
+            conversation = convsRes.conversations.find(c => c.id === conversationId);
           }
         } catch (error) {
-          console.log('Conversation not found, will be created on first message');
+          console.log('Could not fetch conversation:', error);
         }
       }
 
-      // For now, if we have a requestId, we need customer/worker IDs
-      // This will be handled by the screen passing proper IDs
       const senderId = currentUser.id;
       
-      // We need receiver ID - this should come from route params
-      // For now, return null if we can't determine receiver
-      if (!conversation) {
-        console.warn('Cannot send message: conversation not found');
+      // Determine receiver ID from conversation
+      let finalReceiverId = receiverId;
+      if (!finalReceiverId && conversation) {
+        // Get receiver ID from conversation
+        if (userRole === 'worker') {
+          finalReceiverId = conversation.customerId || conversation.customer_id;
+        } else if (userRole === 'customer') {
+          finalReceiverId = conversation.workerId || conversation.worker_id;
+        }
+      }
+      
+      if (!finalReceiverId) {
+        console.warn('Cannot send message: receiver ID not found');
         return null;
       }
 
       const response = await api.sendMessage({
         conversationId,
         senderId,
-        receiverId: senderId, // This should be passed from screen
+        receiverId: finalReceiverId,
         messageText: text,
         messageType,
         fileUrl,
@@ -633,7 +790,15 @@ export const AppProvider = ({ children }) => {
 
   const addMessageToChat = async (conversationId, text, isFromWorker, messageType = 'text', fileUrl = null, fileName = null) => {
     try {
-      if (!currentUser) return null;
+      if (!currentUser) {
+        console.warn('Cannot send message: no current user');
+        return null;
+      }
+
+      if (!conversationId || conversationId === 'default') {
+        console.warn('Cannot send message: invalid conversation ID');
+        return null;
+      }
 
       const senderId = currentUser.id;
       
@@ -645,11 +810,11 @@ export const AppProvider = ({ children }) => {
         try {
           // Try to get conversation details
           const convsRes = await api.getUserConversations(currentUser.id);
-          if (convsRes.success) {
+          if (convsRes.success && convsRes.conversations) {
             conversation = convsRes.conversations.find(c => c.id === conversationId);
           }
         } catch (error) {
-          console.warn('Cannot find conversation:', error);
+          console.warn('Cannot find conversation in API:', error);
         }
       }
 
@@ -663,15 +828,17 @@ export const AppProvider = ({ children }) => {
         }
       }
 
+      // If still no receiverId, try to get it from the conversationId by querying the database
+      // This is a fallback if the conversation object doesn't have the IDs
       if (!receiverId) {
-        console.warn('Cannot determine receiver ID');
-        return null;
+        console.warn('Cannot determine receiver ID from conversation object, conversationId:', conversationId);
+        // We'll let the backend handle this case - it should validate the conversation exists
       }
 
       const response = await api.sendMessage({
         conversationId,
         senderId,
-        receiverId,
+        receiverId, // May be null, but backend will validate
         messageText: text,
         messageType,
         fileUrl,
@@ -679,15 +846,19 @@ export const AppProvider = ({ children }) => {
       });
 
       if (response.success) {
-        // Reload messages
+        // Reload messages for this conversation immediately
         await getMessages(conversationId);
         
-        // Reload conversations
-        await loadUserData();
+        // Reload conversations to update last message and unread count
+        if (userRole === 'customer' || userRole === 'worker') {
+          loadUserData(false).catch(err => console.warn('Could not reload conversations:', err));
+        }
 
         return response;
+      } else {
+        console.error('Failed to send message:', response.error);
+        return null;
       }
-      return null;
     } catch (error) {
       console.error('Add message to chat error:', error);
       return null;

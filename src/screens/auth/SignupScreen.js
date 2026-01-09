@@ -74,14 +74,20 @@ const SignupScreen = ({ navigation, route }) => {
       setLoading(false);
 
       if (result.success) {
-        // Always redirect to login after signup
+        // Always redirect to login after signup - use reset to ensure proper navigation
         Alert.alert(
           'Account Created',
           `Your ${selectedRole} account has been created successfully! Please login to continue.`,
           [
             {
               text: 'OK',
-              onPress: () => navigation.navigate('Login'),
+              onPress: () => {
+                // Use reset to replace the navigation stack and go directly to Login
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'Login' }],
+                });
+              },
             },
           ]
         );

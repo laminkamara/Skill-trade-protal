@@ -17,12 +17,16 @@ const WorkerJobsScreen = ({ navigation }) => {
 
   const handleJobPress = (job) => {
     if (job.status === 'assigned') {
-      navigation.navigate('WorkerChat', { 
-        participantName: job.customerName,
-        jobId: job.id,
-        customerId: job.customerId,
-        requestId: job.requestId,
-        conversationId: job.conversationId
+      // Navigate to WorkerChat screen in MessagesStack using nested navigation
+      navigation.navigate('Messages', {
+        screen: 'WorkerChat',
+        params: {
+          participantName: job.customerName,
+          jobId: job.id,
+          customerId: job.customerId,
+          requestId: job.requestId,
+          conversationId: job.conversationId
+        }
       });
     }
   };

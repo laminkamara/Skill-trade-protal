@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, StatusBar, Alert, Modal, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, StatusBar, Alert, Modal, ScrollView, Linking, Platform } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { colors, spacing, borderRadius, shadows } from '../../theme/colors';
 import { StatusBadge, Button, Card } from '../../components';
 import { useApp } from '../../context/AppContext';
@@ -114,20 +116,75 @@ const UserManagementScreen = ({ navigation }) => {
     }
   };
 
-  const handleDownloadDocument = (doc) => {
-    Alert.alert(
-      'Download Document',
-      `Download ${doc.name}? In a real app, this would download the file.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Download', 
-          onPress: () => {
-            Alert.alert('Success', `${doc.name} download started!`);
-          }
-        },
-      ]
-    );
+  const handleViewDocument = async (doc) => {
+    if (!doc.url) {
+      Alert.alert('Error', 'Document URL is not available');
+      return;
+    }
+
+    try {
+      // Check if we can open the URL
+      const canOpen = await Linking.canOpenURL(doc.url);
+      if (canOpen) {
+        await Linking.openURL(doc.url);
+      } else {
+        Alert.alert('Error', 'Cannot open this document. The URL may be invalid.');
+      }
+    } catch (error) {
+      console.error('Error opening document:', error);
+      Alert.alert('Error', 'Failed to open document. Please try again.');
+    }
+  };
+
+  const handleDownloadDocument = async (doc) => {
+    if (!doc.url) {
+      Alert.alert('Error', 'Document URL is not available');
+      return;
+    }
+
+    try {
+      Alert.alert(
+        'Download Document',
+        `Download ${doc.name}?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { 
+            text: 'Download', 
+            onPress: async () => {
+              try {
+                // For web URLs, we can open them directly or download
+                if (doc.url.startsWith('http://') || doc.url.startsWith('https://')) {
+                  // Try to open in browser for viewing/downloading
+                  const canOpen = await Linking.canOpenURL(doc.url);
+                  if (canOpen) {
+                    await Linking.openURL(doc.url);
+                    Alert.alert('Success', 'Document opened. You can download it from your browser.');
+                  } else {
+                    Alert.alert('Error', 'Cannot open document URL');
+                  }
+                } else if (doc.url.startsWith('file://')) {
+                  // For local files, use sharing
+                  if (await Sharing.isAvailableAsync()) {
+                    await Sharing.shareAsync(doc.url);
+                  } else {
+                    Alert.alert('Error', 'Sharing is not available on this device');
+                  }
+                } else {
+                  // Try to open as URL anyway
+                  await Linking.openURL(doc.url);
+                }
+              } catch (error) {
+                console.error('Download error:', error);
+                Alert.alert('Error', 'Failed to download document. Please try again.');
+              }
+            }
+          },
+        ]
+      );
+    } catch (error) {
+      console.error('Download error:', error);
+      Alert.alert('Error', 'Failed to download document');
+    }
   };
 
   const getUserDocuments = (userId) => {
@@ -170,6 +227,7 @@ const UserManagementScreen = ({ navigation }) => {
       <View style={styles.actions}>
         {item.role === 'Worker' && (
           <>
+            {/* View Documents button - Always visible for all workers */}
             <Button
               title="View Documents"
               variant="outline"
@@ -178,6 +236,7 @@ const UserManagementScreen = ({ navigation }) => {
               onPress={() => handleViewDocuments(item)}
               style={styles.documentsButton}
             />
+            {/* Approve/Reject buttons - Only for pending workers */}
             {item.verification === 'Pending' && (
               <>
                 <Button
@@ -344,9 +403,12 @@ const UserManagementScreen = ({ navigation }) => {
                         />
                       </View>
                       <View style={styles.documentCardInfo}>
-                        <Text style={styles.documentCardName}>{doc.name}</Text>
+                        <Text style={styles.documentCardName}>{doc.name || doc.type || 'Document'}</Text>
+                        <Text style={styles.documentCardType}>
+                          Type: {doc.type || 'Document'}
+                        </Text>
                         <Text style={styles.documentCardDate}>
-                          Uploaded: {doc.date}
+                          Uploaded: {doc.date || doc.uploadedAt || 'N/A'}
                         </Text>
                       </View>
                       <TouchableOpacity
@@ -360,19 +422,24 @@ const UserManagementScreen = ({ navigation }) => {
                         />
                       </TouchableOpacity>
                     </View>
-                    <Button
-                      title="View Document"
-                      variant="outline"
-                      size="small"
-                      onPress={() => {
-                        Alert.alert(
-                          'View Document',
-                          `View ${doc.name}. In a real app, this would open the document viewer.`,
-                          [{ text: 'OK' }]
-                        );
-                      }}
-                      style={styles.viewDocButton}
-                    />
+                    <View style={styles.documentActions}>
+                      <Button
+                        title="View"
+                        variant="outline"
+                        size="small"
+                        onPress={() => handleViewDocument(doc)}
+                        style={styles.viewDocButton}
+                        icon={<Ionicons name="eye-outline" size={16} color={colors.primary} />}
+                      />
+                      <Button
+                        title="Download"
+                        variant="primary"
+                        size="small"
+                        onPress={() => handleDownloadDocument(doc)}
+                        style={styles.downloadDocButton}
+                        icon={<MaterialCommunityIcons name="download" size={16} color={colors.textWhite} />}
+                      />
+                    </View>
                   </Card>
                 ))
               ) : (
@@ -672,6 +739,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginBottom: spacing.xs,
   },
+  documentCardType: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: colors.primary,
+    marginBottom: spacing.xs,
+  },
   documentCardDate: {
     fontSize: 12,
     color: colors.textSecondary,
@@ -680,8 +753,16 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     marginLeft: spacing.sm,
   },
-  viewDocButton: {
+  documentActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     marginTop: spacing.xs,
+  },
+  viewDocButton: {
+    flex: 1,
+  },
+  downloadDocButton: {
+    flex: 1,
   },
   noDocumentsContainer: {
     alignItems: 'center',

@@ -1,0 +1,17 @@
+# Twilio Configuration
+# Copy and paste these lines into your .env file in the backend directory
+
+TWILIO_ACCOUNT_SID=YOUR_ACCOUNT_SID_HERE
+TWILIO_AUTH_TOKEN=YOUR_AUTH_TOKEN_HERE
+TWILIO_MESSAGING_SERVICE_SID=YOUR_MESSAGING_SERVICE_SID_HERE
+TWILIO_PHONE_NUMBER=+23278786633
+
+# Instructions:
+# 1. Copy all the lines above (starting with TWILIO_ACCOUNT_SID)
+# 2. Paste them into your .env file in the backend directory
+# 3. Save the .env file
+# 4. Restart your backend server after adding these credentials
+#
+# Note: If you don't have a .env file, create one in the backend directory
+# and paste the TWILIO_* lines above into it.
+

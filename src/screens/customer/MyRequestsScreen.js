@@ -16,11 +16,15 @@ const MyRequestsScreen = ({ navigation }) => {
   });
 
   const handleMessage = (request) => {
-    navigation.navigate('Chat', { 
-      participantName: request.workerName,
-      requestId: request.id,
-      workerId: request.workerId,
-      conversationId: request.conversationId
+    // Navigate to Chat screen in MessagesStack using nested navigation
+    navigation.navigate('Messages', {
+      screen: 'Chat',
+      params: {
+        participantName: request.workerName,
+        requestId: request.id,
+        workerId: request.workerId,
+        conversationId: request.conversationId
+      }
     });
   };
 

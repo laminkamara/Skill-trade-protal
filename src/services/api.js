@@ -7,7 +7,7 @@ import * as Device from 'expo-device';
 // Your current network IP - UPDATE THIS if your IP changes
 // Find it with: ipconfig (Windows) or ifconfig (Mac/Linux)
 // This IP works for both Android emulator and physical devices
-const NETWORK_IP = '10.152.245.187';
+const NETWORK_IP = '10.98.153.187';
 
 const getApiBaseUrl = () => {
   if (__DEV__) {
@@ -50,7 +50,9 @@ if (__DEV__) {
 
 class ApiService {
   async request(endpoint, options = {}) {
-    const url = `${API_BASE_URL}${endpoint}`;
+    // Ensure endpoint starts with / and remove any double slashes
+    const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = `${API_BASE_URL}${normalizedEndpoint}`.replace(/([^:]\/)\/+/g, '$1');
     
     // Create timeout controller for request timeout
     const controller = new AbortController();
@@ -86,7 +88,12 @@ class ApiService {
       }
 
       if (!response.ok) {
-        throw new Error(data.error || data.message || `Request failed with status ${response.status}`);
+        const errorMessage = data.error || data.message || data.details || `Request failed with status ${response.status}`;
+        console.error(`API Error: ${errorMessage} URL: ${url}`);
+        if (data.details) {
+          console.error(`Error details: ${data.details}`);
+        }
+        throw new Error(errorMessage);
       }
 
       return data;

@@ -29,7 +29,6 @@ const WorkerProfileSetupScreen = ({ navigation }) => {
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [experience, setExperience] = useState('');
   const [location, setLocation] = useState('');
-  const [portfolioLink, setPortfolioLink] = useState('');
   const [avatarUri, setAvatarUri] = useState(currentUser?.avatar || '');
   
   // Step 2: Skills
@@ -69,9 +68,6 @@ const WorkerProfileSetupScreen = ({ navigation }) => {
       newErrors.location = 'Location is required';
     }
     
-    if (portfolioLink.trim() && !isValidUrl(portfolioLink.trim())) {
-      newErrors.portfolioLink = 'Please enter a valid URL';
-    }
     
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -117,7 +113,7 @@ const WorkerProfileSetupScreen = ({ navigation }) => {
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ImagePicker.MediaType.Images,
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -198,7 +194,6 @@ const WorkerProfileSetupScreen = ({ navigation }) => {
         phone: phone.trim(),
         experience: experience.trim(),
         location: location.trim(),
-        portfolioLink: portfolioLink.trim() || null,
         avatar: avatarUri,
         skills: selectedSkills,
         profileComplete: true, // Mark profile as complete
@@ -326,22 +321,6 @@ const WorkerProfileSetupScreen = ({ navigation }) => {
         error={errors.experience}
       />
 
-      <Input
-        label="Portfolio Link (Optional)"
-        value={portfolioLink}
-        onChangeText={(text) => {
-          setPortfolioLink(text);
-          if (errors.portfolioLink) setErrors({ ...errors, portfolioLink: '' });
-        }}
-        placeholder="https://your-portfolio.com"
-        icon="link-outline"
-        keyboardType="url"
-        autoCapitalize="none"
-        error={errors.portfolioLink}
-      />
-      <Text style={styles.hintText}>
-        Share your portfolio, website, or work samples for customers to view
-      </Text>
     </View>
   );
 

@@ -42,6 +42,18 @@ const WorkerProfileScreen = ({ navigation }) => {
     }
   }, [workerData?.id]);
 
+  // Initialize edited fields when entering edit mode
+  useEffect(() => {
+    if (isEditing && workerData) {
+      setEditedName(workerData.name || '');
+      setEditedPhone(workerData.phone || '');
+      setEditedEmail(workerData.email || '');
+      setEditedExperience(workerData.experience || '');
+      setSelectedSkills(workerData.skills || []);
+      setAvatarUri(workerData.avatar || 'https://randomuser.me/api/portraits/men/32.jpg');
+    }
+  }, [isEditing, workerData?.id]);
+
   const loadReviews = async () => {
     try {
       setLoadingReviews(true);
@@ -114,15 +126,29 @@ const WorkerProfileScreen = ({ navigation }) => {
   const handleSave = async () => {
     setLoading(true);
     try {
-      const result = await updateProfile({
+      // Build updates object, only including non-empty values
+      const updates = {
         name: editedName.trim(),
-        phone: editedPhone.trim(),
+        phone: editedPhone.trim() || null,
         email: editedEmail.trim(),
-        experience: editedExperience.trim(),
-        portfolioLink: editedPortfolioLink.trim() || null,
-        avatar: avatarUri,
-        skills: selectedSkills,
-      });
+      };
+      
+      // Only add experience if it's not empty
+      if (editedExperience.trim()) {
+        updates.experience = editedExperience.trim();
+      }
+      
+      // Add avatar if provided
+      if (avatarUri) {
+        updates.avatar = avatarUri;
+      }
+      
+      // Add skills if provided
+      if (selectedSkills && selectedSkills.length > 0) {
+        updates.skills = selectedSkills;
+      }
+
+      const result = await updateProfile(updates);
 
       setLoading(false);
       if (result.success) {
@@ -132,8 +158,9 @@ const WorkerProfileScreen = ({ navigation }) => {
         Alert.alert('Error', result.error || 'Failed to update profile');
       }
     } catch (error) {
+      console.error('Save profile error:', error);
       setLoading(false);
-      Alert.alert('Error', 'Failed to update profile');
+      Alert.alert('Error', error.message || 'Failed to update profile');
     }
   };
 
@@ -142,7 +169,6 @@ const WorkerProfileScreen = ({ navigation }) => {
     setEditedPhone(workerData?.phone || '');
     setEditedEmail(workerData?.email || '');
     setEditedExperience(workerData?.experience || '');
-    setEditedPortfolioLink(workerData?.portfolioLink || '');
     setSelectedSkills(workerData?.skills || []);
     setAvatarUri(workerData?.avatar || 'https://randomuser.me/api/portraits/men/32.jpg');
     setIsEditing(false);
@@ -157,7 +183,7 @@ const WorkerProfileScreen = ({ navigation }) => {
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ImagePicker.MediaType.Images,
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -357,37 +383,6 @@ const WorkerProfileScreen = ({ navigation }) => {
           )}
         </Card>
 
-        {/* Portfolio Link */}
-        <Card style={styles.portfolioCard}>
-          <Text style={styles.sectionTitle}>Portfolio Link</Text>
-          {isEditing ? (
-            <Input
-              value={editedPortfolioLink}
-              onChangeText={setEditedPortfolioLink}
-              placeholder="https://your-portfolio.com (optional)"
-              icon="link-outline"
-              keyboardType="url"
-              autoCapitalize="none"
-              style={styles.editInput}
-            />
-          ) : workerData.portfolioLink ? (
-            <TouchableOpacity
-              style={styles.portfolioLink}
-              onPress={() => {
-                // In a real app, this would open the URL
-                Alert.alert('Portfolio Link', `Portfolio: ${workerData.portfolioLink}\n\nIn a real app, this would open in a browser.`);
-              }}
-            >
-              <Ionicons name="link-outline" size={20} color={colors.primary} />
-              <Text style={styles.portfolioLinkText} numberOfLines={1}>
-                {workerData.portfolioLink}
-              </Text>
-              <Ionicons name="open-outline" size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
-          ) : (
-            <Text style={styles.noPortfolioText}>No portfolio link added</Text>
-          )}
-        </Card>
 
         <Card style={styles.ratingsCard}>
           <Text style={styles.sectionTitle}>Ratings & Reviews</Text>
@@ -395,7 +390,7 @@ const WorkerProfileScreen = ({ navigation }) => {
           <View style={styles.ratingOverview}>
             <StarRating rating={workerData.rating} size={20} />
             <Text style={styles.ratingValue}>{workerData.rating}</Text>
-            <Text style={styles.reviewCount}>({workerData.reviewCount || 0} reviews)</Text>
+            <Text style={styles.reviewCount}>({workerData.review_count || 0} reviews)</Text>
           </View>
 
           {loadingReviews ? (
@@ -943,29 +938,6 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 12,
     fontWeight: '600',
-  },
-  portfolioCard: {
-    marginBottom: spacing.md,
-  },
-  portfolioLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    backgroundColor: colors.primaryLight,
-    borderRadius: borderRadius.md,
-    gap: spacing.sm,
-  },
-  portfolioLinkText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.primary,
-    fontWeight: '500',
-  },
-  noPortfolioText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    fontStyle: 'italic',
-    padding: spacing.md,
   },
 });
 

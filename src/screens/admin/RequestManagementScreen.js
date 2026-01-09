@@ -38,11 +38,14 @@ const RequestManagementScreen = ({ navigation }) => {
   const loadWorkers = async () => {
     try {
       setLoadingWorkers(true);
-      const categoryId = selectedCategory !== 'All Categories' && selectedRequest?.categoryId 
-        ? selectedRequest.categoryId 
-        : selectedCategory !== 'All Categories' 
-          ? categories.find(cat => cat.name === selectedCategory)?.id 
-          : '';
+      // Get category ID from selected category name
+      let categoryId = '';
+      if (selectedCategory !== 'All Categories') {
+        const category = categories.find(cat => cat.name === selectedCategory);
+        if (category) {
+          categoryId = category.id;
+        }
+      }
       
       // Get request location for distance calculation
       const requestLocation = selectedRequest?.location || '';
@@ -85,13 +88,14 @@ const RequestManagementScreen = ({ navigation }) => {
       );
     }
 
-    // Apply category filter (if not already filtered by backend)
-    if (selectedCategory !== 'All Categories' && !selectedRequest?.categoryId) {
-      const categoryName = selectedCategory;
+    // Additional frontend filtering by category (if backend didn't filter)
+    // This is a fallback - backend should handle category filtering
+    if (selectedCategory !== 'All Categories') {
+      const categoryName = selectedCategory.toLowerCase();
       workers = workers.filter(worker =>
         worker.skills?.some(skill => 
-          skill.toLowerCase().includes(categoryName.toLowerCase())
-        )
+          skill.toLowerCase().includes(categoryName)
+        ) || worker.category?.toLowerCase() === categoryName
       );
     }
 
@@ -144,7 +148,12 @@ const RequestManagementScreen = ({ navigation }) => {
 
   const handleAssignPress = (request) => {
     setSelectedRequest(request);
-    setSelectedCategory('All Categories'); // Reset category filter
+    // Auto-select the category based on request's category
+    if (request.categoryName) {
+      setSelectedCategory(request.categoryName);
+    } else {
+      setSelectedCategory('All Categories');
+    }
     setWorkerSearch(''); // Reset search
     setSortBy('rating'); // Reset sort
     setShowAssignModal(true);
@@ -312,6 +321,25 @@ const RequestManagementScreen = ({ navigation }) => {
 
               {/* Search and Filter Section */}
               <View style={styles.workerFiltersContainer}>
+                {/* Selected Category Banner */}
+                {selectedCategory !== 'All Categories' && (
+                  <Card style={styles.selectedCategoryBanner} variant="highlighted">
+                    <View style={styles.selectedCategoryContent}>
+                      <MaterialCommunityIcons name="filter-check" size={24} color={colors.primary} />
+                      <View style={styles.selectedCategoryText}>
+                        <Text style={styles.selectedCategoryLabel}>Showing workers for:</Text>
+                        <Text style={styles.selectedCategoryName}>{selectedCategory}</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleCategoryChange('All Categories')}
+                        style={styles.clearCategoryButton}
+                      >
+                        <Ionicons name="close-circle" size={24} color={colors.textSecondary} />
+                      </TouchableOpacity>
+                    </View>
+                  </Card>
+                )}
+
                 <View style={styles.workerSearchBar}>
                   <Ionicons name="search" size={18} color={colors.textSecondary} />
                   <TextInput
@@ -330,7 +358,7 @@ const RequestManagementScreen = ({ navigation }) => {
 
                 {/* Category Filter */}
                 <View style={styles.filterRow}>
-                  <Text style={styles.filterLabel}>Category:</Text>
+                  <Text style={styles.filterLabel}>Select Category:</Text>
                   <ScrollView 
                     horizontal 
                     showsHorizontalScrollIndicator={false}
@@ -411,6 +439,7 @@ const RequestManagementScreen = ({ navigation }) => {
                 {/* Results Count */}
                 <Text style={styles.resultsCount}>
                   {filteredAndSortedWorkers.length} worker{filteredAndSortedWorkers.length !== 1 ? 's' : ''} found
+                  {selectedCategory !== 'All Categories' && ` in ${selectedCategory}`}
                 </Text>
               </View>
 
@@ -884,6 +913,31 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     flex: 1,
+  },
+  selectedCategoryBanner: {
+    marginBottom: spacing.md,
+    backgroundColor: colors.primaryLight,
+  },
+  selectedCategoryContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  selectedCategoryText: {
+    flex: 1,
+  },
+  selectedCategoryLabel: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+  },
+  selectedCategoryName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  clearCategoryButton: {
+    padding: spacing.xs,
   },
 });
 

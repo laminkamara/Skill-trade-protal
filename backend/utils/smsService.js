@@ -1,13 +1,21 @@
 const twilio = require('twilio');
 require('dotenv').config();
 
-// Initialize Twilio client
-const client = twilio(
-  process.env.TWILIO_ACCOUNT_SID,
-  process.env.TWILIO_AUTH_TOKEN
-);
-
+// Initialize Twilio client only if credentials are available
+let client = null;
+const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID;
+const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN;
 const TWILIO_PHONE_NUMBER = process.env.TWILIO_PHONE_NUMBER;
+const TWILIO_MESSAGING_SERVICE_SID = process.env.TWILIO_MESSAGING_SERVICE_SID;
+
+// Initialize client only if credentials are present
+if (TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN) {
+  try {
+    client = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
+  } catch (error) {
+    console.warn('Failed to initialize Twilio client:', error.message);
+  }
+}
 
 /**
  * Send SMS notification to a user
@@ -24,16 +32,37 @@ async function sendSMS(phoneNumber, message) {
     }
 
     // Validate Twilio credentials
-    if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN || !TWILIO_PHONE_NUMBER) {
-      console.error('Twilio credentials not configured. Please set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in .env file');
+    if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN) {
+      console.error('Twilio credentials not configured. Please set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in .env file');
       return { success: false, error: 'Twilio not configured' };
     }
 
-    const messageResult = await client.messages.create({
+    // Initialize client if not already initialized
+    if (!client) {
+      try {
+        client = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
+      } catch (error) {
+        console.error('Failed to initialize Twilio client:', error.message);
+        return { success: false, error: 'Failed to initialize Twilio client' };
+      }
+    }
+
+    // Use Messaging Service SID if available, otherwise use phone number
+    const messageOptions = {
       body: message,
-      from: TWILIO_PHONE_NUMBER,
       to: phoneNumber
-    });
+    };
+
+    if (TWILIO_MESSAGING_SERVICE_SID) {
+      messageOptions.messagingServiceSid = TWILIO_MESSAGING_SERVICE_SID;
+    } else if (TWILIO_PHONE_NUMBER) {
+      messageOptions.from = TWILIO_PHONE_NUMBER;
+    } else {
+      console.error('Either TWILIO_MESSAGING_SERVICE_SID or TWILIO_PHONE_NUMBER must be set in .env file');
+      return { success: false, error: 'Twilio sender not configured' };
+    }
+
+    const messageResult = await client.messages.create(messageOptions);
 
     console.log(`SMS sent successfully to ${phoneNumber}. SID: ${messageResult.sid}`);
     return { success: true, sid: messageResult.sid, message: messageResult };
@@ -50,22 +79,46 @@ async function sendSMS(phoneNumber, message) {
 /**
  * Format phone number to E.164 format
  * @param {string} phoneNumber - Phone number in any format
- * @returns {string} - Phone number in E.164 format
+ * @returns {string|null} - Phone number in E.164 format or null if invalid
  */
 function formatPhoneNumber(phoneNumber) {
   if (!phoneNumber) return null;
   
-  // Remove all non-digit characters
-  let cleaned = phoneNumber.replace(/\D/g, '');
+  // Remove all non-digit characters except +
+  let cleaned = phoneNumber.trim();
   
-  // If it doesn't start with country code, assume default (you can customize this)
-  // For example, if it's 10 digits, assume US (+1)
-  if (cleaned.length === 10) {
-    cleaned = '1' + cleaned; // Add US country code
+  // If it already starts with +, validate it
+  if (cleaned.startsWith('+')) {
+    // Remove + and validate
+    const digits = cleaned.substring(1).replace(/\D/g, '');
+    if (digits.length >= 10 && digits.length <= 15) {
+      return '+' + digits;
+    }
+    return null;
   }
   
-  // Add + prefix
-  return '+' + cleaned;
+  // Remove all non-digit characters
+  const digits = cleaned.replace(/\D/g, '');
+  
+  // Validate length
+  if (digits.length < 10 || digits.length > 15) {
+    console.warn(`Invalid phone number length: ${digits.length} digits`);
+    return null;
+  }
+  
+  // If it's 10 digits, assume US (+1)
+  // If it's 11 digits and starts with 1, assume US (+1)
+  if (digits.length === 10) {
+    return '+1' + digits;
+  } else if (digits.length === 11 && digits.startsWith('1')) {
+    return '+' + digits;
+  } else if (digits.length > 10) {
+    // Assume it already has country code
+    return '+' + digits;
+  }
+  
+  // Default: assume US if 10 digits
+  return '+1' + digits;
 }
 
 /**
@@ -77,23 +130,45 @@ function formatPhoneNumber(phoneNumber) {
  */
 async function notifyWorkerAssigned(worker, customer, request) {
   if (!worker.phone) {
+    console.warn(`Worker ${worker.id} (${worker.name}) does not have a phone number`);
     return { success: false, error: 'Worker phone number not available' };
   }
 
   const phoneNumber = formatPhoneNumber(worker.phone);
   if (!phoneNumber) {
-    return { success: false, error: 'Invalid worker phone number' };
+    console.error(`Invalid worker phone number format: ${worker.phone}`);
+    return { success: false, error: 'Invalid worker phone number format' };
   }
 
-  const message = `Hello ${worker.name}! You have been assigned to a new job.\n\n` +
-    `Service: ${request.service_type}\n` +
-    `Date: ${request.date}\n` +
-    `Time: ${request.time}\n` +
-    `Location: ${request.location}\n` +
-    `Customer: ${customer.name}\n\n` +
-    `Please check your dashboard for more details.`;
+  // Format date for better readability
+  const formattedDate = request.date ? new Date(request.date).toLocaleDateString('en-US', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  }) : request.date;
 
-  return await sendSMS(phoneNumber, message);
+  const message = `🔔 New Job Assignment!\n\n` +
+    `Hello ${worker.name},\n\n` +
+    `You have been assigned to a new service request:\n\n` +
+    `📋 Service: ${request.service_type || 'Service Request'}\n` +
+    `📅 Date: ${formattedDate}\n` +
+    `${request.time ? `⏰ Time: ${request.time}\n` : ''}` +
+    `📍 Location: ${request.location || 'See app for details'}\n` +
+    `👤 Customer: ${customer?.name || 'Customer'}\n\n` +
+    `Please check your dashboard in the app for full details and to contact the customer.\n\n` +
+    `Thank you!`;
+
+  console.log(`📱 Sending SMS to worker ${worker.name} at ${phoneNumber}`);
+  const result = await sendSMS(phoneNumber, message);
+  
+  if (result.success) {
+    console.log(`✅ SMS sent successfully to worker ${worker.name}`);
+  } else {
+    console.error(`❌ Failed to send SMS to worker ${worker.name}:`, result.error);
+  }
+  
+  return result;
 }
 
 /**
@@ -105,22 +180,44 @@ async function notifyWorkerAssigned(worker, customer, request) {
  */
 async function notifyCustomerWorkerAssigned(customer, worker, request) {
   if (!customer.phone) {
+    console.warn(`Customer ${customer.id} (${customer.name}) does not have a phone number`);
     return { success: false, error: 'Customer phone number not available' };
   }
 
   const phoneNumber = formatPhoneNumber(customer.phone);
   if (!phoneNumber) {
-    return { success: false, error: 'Invalid customer phone number' };
+    console.error(`Invalid customer phone number format: ${customer.phone}`);
+    return { success: false, error: 'Invalid customer phone number format' };
   }
 
-  const message = `Hello ${customer.name}! A worker has been assigned to your service request.\n\n` +
-    `Service: ${request.service_type}\n` +
-    `Worker: ${worker.name}\n` +
-    `Date: ${request.date}\n` +
-    `Time: ${request.time}\n\n` +
-    `You can now communicate with ${worker.name} through the app.`;
+  // Format date for better readability
+  const formattedDate = request.date ? new Date(request.date).toLocaleDateString('en-US', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  }) : request.date;
 
-  return await sendSMS(phoneNumber, message);
+  const message = `✅ Worker Assigned!\n\n` +
+    `Hello ${customer.name},\n\n` +
+    `Great news! A worker has been assigned to your service request:\n\n` +
+    `📋 Service: ${request.service_type || 'Service Request'}\n` +
+    `👷 Worker: ${worker.name}\n` +
+    `📅 Date: ${formattedDate}\n` +
+    `${request.time ? `⏰ Time: ${request.time}\n` : ''}\n` +
+    `You can now communicate with ${worker.name} directly through the app.\n\n` +
+    `Open the app to view details and start chatting!`;
+
+  console.log(`📱 Sending SMS to customer ${customer.name} at ${phoneNumber}`);
+  const result = await sendSMS(phoneNumber, message);
+  
+  if (result.success) {
+    console.log(`✅ SMS sent successfully to customer ${customer.name}`);
+  } else {
+    console.error(`❌ Failed to send SMS to customer ${customer.name}:`, result.error);
+  }
+  
+  return result;
 }
 
 /**

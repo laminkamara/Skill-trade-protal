@@ -36,7 +36,7 @@ const AdminNavigator = () => {
         tabBarIcon: ({ focused, color, size }) => {
           if (route.name === 'AdminDashboard') {
             return <MaterialCommunityIcons 
-              name={focused ? 'view-dashboard' : 'view-dashboard-outline'} 
+              name={focused ? 'view-dashboard' : 'view-dashboard-variant-outline'} 
               size={size} 
               color={color} 
             />;

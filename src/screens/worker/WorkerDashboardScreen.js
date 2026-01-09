@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, StatusBar, TouchableOpacity } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius } from '../../theme/colors';
 import { StatCard, Card, StarRating } from '../../components';
@@ -20,11 +21,8 @@ const WorkerDashboardScreen = ({ navigation }) => {
   const jobsAssigned = (jobs || []).filter(j => j.status === 'assigned').length;
   const jobsCompleted = (jobs || []).filter(j => j.status === 'completed').length;
 
-  useEffect(() => {
-    loadRecentReviews();
-  }, [currentUser?.id]);
-
-  const loadRecentReviews = async () => {
+  // Memoize loadRecentReviews to prevent unnecessary re-renders
+  const loadRecentReviews = useCallback(async () => {
     if (!currentUser?.id) return;
     try {
       const response = await api.getWorkerReviews(currentUser.id);
@@ -35,7 +33,50 @@ const WorkerDashboardScreen = ({ navigation }) => {
     } catch (error) {
       console.error('Error loading recent reviews:', error);
     }
-  };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      loadRecentReviews();
+    }
+  }, [currentUser?.id, currentUser?.rating, currentUser?.review_count, loadRecentReviews]);
+
+  // Refresh reviews when screen comes into focus (e.g., after returning from another screen)
+  // Use a ref to prevent multiple simultaneous calls
+  const isRefreshingRef = useRef(false);
+  
+  useFocusEffect(
+    useCallback(() => {
+      // Prevent multiple simultaneous refresh calls
+      if (isRefreshingRef.current) return;
+      
+      isRefreshingRef.current = true;
+      
+      const refreshData = async () => {
+        try {
+          if (currentUser?.id) {
+            // Only refresh reviews, don't reload all user data to prevent loops
+            loadRecentReviews();
+            // Optionally refresh user data silently (without showing loading)
+            if (loadUserData) {
+              // Call without showing loading indicator to prevent flickering
+              loadUserData(false).catch(err => {
+                // Silently handle errors
+                console.warn('Background refresh failed:', err);
+              });
+            }
+          }
+        } finally {
+          // Reset the flag after a short delay to allow the refresh to complete
+          setTimeout(() => {
+            isRefreshingRef.current = false;
+          }, 2000);
+        }
+      };
+      
+      refreshData();
+    }, [loadUserData, loadRecentReviews, currentUser?.id]) // Include currentUser?.id for the check
+  );
 
   return (
     <View style={styles.container}>

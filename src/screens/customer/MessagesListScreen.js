@@ -1,11 +1,21 @@
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, StatusBar } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows } from '../../theme/colors';
 import { useApp } from '../../context/AppContext';
 
 const MessagesListScreen = ({ navigation }) => {
-  const { chats, currentUser } = useApp();
+  const { chats, currentUser, loadUserData } = useApp();
+  
+  // Refresh conversations when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      if (loadUserData) {
+        loadUserData(false); // Refresh without showing loading indicator
+      }
+    }, [loadUserData])
+  );
   const renderConversation = ({ item }) => (
     <TouchableOpacity
       style={styles.conversationCard}

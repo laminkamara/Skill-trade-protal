@@ -312,23 +312,60 @@ router.post('/requests/:requestId/assign', async (req, res) => {
       [workerId]
     );
 
-    // Send SMS notifications (non-blocking)
-    try {
-      if (worker.phone) {
-        await notifyWorkerAssigned(worker, customer, request);
-      }
-      if (customer && customer.phone) {
-        await notifyCustomerWorkerAssigned(customer, worker, request);
-      }
-    } catch (smsError) {
-      console.error('SMS notification error (non-blocking):', smsError);
-      // Don't fail the request if SMS fails
+    // Send SMS notifications to both worker and customer (non-blocking)
+    // Send them independently so one failure doesn't prevent the other
+    const smsPromises = [];
+    
+    if (worker.phone) {
+      smsPromises.push(
+        notifyWorkerAssigned(worker, customer, request)
+          .catch(error => {
+            console.error(`Failed to send SMS to worker ${worker.name} (${worker.id}):`, error);
+            return { success: false, error: error.message };
+          })
+      );
+    } else {
+      console.warn(`Worker ${worker.name} (${worker.id}) does not have a phone number - skipping SMS`);
     }
+    
+    if (customer && customer.phone) {
+      smsPromises.push(
+        notifyCustomerWorkerAssigned(customer, worker, request)
+          .catch(error => {
+            console.error(`Failed to send SMS to customer ${customer.name} (${customer.id}):`, error);
+            return { success: false, error: error.message };
+          })
+      );
+    } else {
+      console.warn(`Customer ${customer?.name || 'Unknown'} (${request.customer_id}) does not have a phone number - skipping SMS`);
+    }
+    
+    // Wait for all SMS to complete (but don't fail the request if they fail)
+    if (smsPromises.length > 0) {
+      Promise.all(smsPromises)
+        .then(results => {
+          const successCount = results.filter(r => r && r.success).length;
+          console.log(`📱 SMS notifications sent: ${successCount}/${smsPromises.length} successful`);
+        })
+        .catch(error => {
+          console.error('Error in SMS notification batch:', error);
+        });
+    }
+
+    // Return conversation ID so frontend can navigate directly to chat
+    const finalConvs = await query(
+      'SELECT id FROM conversations WHERE customer_id = ? AND worker_id = ? AND request_id = ?',
+      [request.customer_id, workerId, requestId]
+    );
+    const conversationId = finalConvs.length > 0 ? finalConvs[0].id : null;
 
     res.json({
       success: true,
       message: 'Worker assigned successfully',
-      jobId
+      jobId,
+      conversationId, // Include conversation ID for frontend
+      customerId: request.customer_id,
+      workerId: workerId
     });
   } catch (error) {
     console.error('Assign worker error:', error);

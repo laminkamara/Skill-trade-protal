@@ -15,13 +15,27 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    // Find user by email (include profile_complete and portfolio_link)
-    const users = await query(
-      'SELECT id, name, email, password, phone, role, avatar, notifications, language, status, verification, experience, rating, review_count, jobs_assigned, jobs_completed, location, portfolio_link, profile_complete, created_at, updated_at FROM users WHERE email = ?',
-      [email.toLowerCase().trim()]
-    );
+    const emailLower = email.toLowerCase().trim();
+    console.log('🔐 Login attempt for:', emailLower);
+
+    // Find user by email - use simple query first
+    // Use ? placeholder - database.js will convert to PostgreSQL $1, $2, etc.
+    let users;
+    try {
+      users = await query(
+        'SELECT * FROM users WHERE email = ?',
+        [emailLower]
+      );
+      console.log('✅ Query executed, found users:', users.length);
+    } catch (queryError) {
+      console.error('❌ Database query error:', queryError);
+      console.error('❌ Query error details:', queryError.message);
+      console.error('❌ Query error code:', queryError.code);
+      throw queryError;
+    }
 
     if (users.length === 0) {
+      console.log('❌ User not found:', emailLower);
       return res.status(401).json({
         success: false,
         error: 'Invalid email or password'
@@ -29,9 +43,10 @@ router.post('/login', async (req, res) => {
     }
 
     const user = users[0];
+    console.log('✅ User found:', user.email, 'Role:', user.role);
 
     // For test users, check plain password (in production, always use bcrypt)
-    const isTestUser = ['jane.doe@example.com', 'alex.t@example.com', 'admin@skilltradeportal.com'].includes(email.toLowerCase());
+    const isTestUser = ['jane.doe@example.com', 'alex.t@example.com', 'admin@skilltradeportal.com'].includes(emailLower);
     let passwordValid = false;
 
     if (isTestUser) {
@@ -41,10 +56,19 @@ router.post('/login', async (req, res) => {
         'alex.t@example.com': 'worker123',
         'admin@skilltradeportal.com': 'admin123'
       };
-      passwordValid = password === testPasswords[email.toLowerCase()];
+      passwordValid = password === testPasswords[emailLower];
     } else {
-      // For other users, use bcrypt
-      passwordValid = await bcrypt.compare(password, user.password);
+      // For other users, check if password exists and use bcrypt
+      if (user.password) {
+        try {
+          passwordValid = await bcrypt.compare(password, user.password);
+        } catch (bcryptError) {
+          console.error('Bcrypt comparison error:', bcryptError);
+          passwordValid = false;
+        }
+      } else {
+        passwordValid = false;
+      }
     }
 
     if (!passwordValid) {
@@ -57,22 +81,47 @@ router.post('/login', async (req, res) => {
     // Remove password from response
     const { password: _, ...userWithoutPassword } = user;
 
-    // Include profile_complete and portfolio_link in response
+    // Always set profileComplete to true by default to avoid blocking navigation
+    const profileComplete = (user.profile_complete !== false && user.profile_complete !== null) ? user.profile_complete : true;
+
+    // Include profile_complete in response with proper mapping
+    const userResponse = {
+      ...userWithoutPassword,
+      profileComplete: profileComplete,
+      location: user.location || null
+    };
+
+    // If profile_complete exists in the user object from SELECT *, remove it to avoid duplication
+    if (userResponse.profile_complete !== undefined) {
+      delete userResponse.profile_complete;
+    }
+
+    console.log('✅ Login successful, sending response');
     res.json({
       success: true,
-      user: {
-        ...userWithoutPassword,
-        profileComplete: user.profile_complete !== false, // Default to true if null
-        portfolioLink: user.portfolio_link || null
-      },
+      user: userResponse,
       role: user.role
     });
   } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({
+    console.error('❌ Login error details:', error);
+    console.error('❌ Error message:', error.message);
+    console.error('❌ Error code:', error.code);
+    console.error('❌ Error stack:', error.stack);
+    // Always return a proper error response with detailed info for debugging
+    const errorResponse = {
       success: false,
-      error: 'Login failed'
-    });
+      error: 'Login failed',
+      details: error.message || 'Unknown error occurred',
+      code: error.code || 'UNKNOWN_ERROR'
+    };
+    // Log full error for debugging
+    if (error.code) {
+      console.error('❌ Database error code:', error.code);
+    }
+    if (error.query) {
+      console.error('❌ Failed query:', error.query);
+    }
+    res.status(500).json(errorResponse);
   }
 });
 
@@ -107,7 +156,7 @@ router.post('/register', async (req, res) => {
     // Generate user ID
     const userId = `${role.charAt(0)}${Date.now()}`;
 
-    // Insert user
+    // Insert user - use ? placeholders, database.js will convert to PostgreSQL
     await query(
       `INSERT INTO users (id, name, email, password, phone, role, status, verification) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
